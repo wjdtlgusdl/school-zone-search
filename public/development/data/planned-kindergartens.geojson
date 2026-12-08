@@ -333,7 +333,7 @@
       "properties": {
         "label": "유1",
         "kindergarten_name": "봉담3-1유",
-        "establishment": "계획",
+        "establishment": "공립",
         "status": "미설립",
         "district": "봉담3",
         "address": "봉담읍 상리 486-20 일원",
@@ -556,7 +556,7 @@
       "properties": {
         "label": "유3",
         "kindergarten_name": "봉담3-3유",
-        "establishment": "계획",
+        "establishment": "공립",
         "status": "미설립",
         "district": "봉담3",
         "address": "봉담읍 상리 57-38 일원",
