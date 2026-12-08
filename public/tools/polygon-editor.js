@@ -1,5 +1,6 @@
 let map, geo, selectedIndex=-1, polygon=null, vertexMarkers=[], centerMarker=null;
 let coords=[], undoStack=[], mode="view", drawingCoords=[];
+let schoolFilename="planned-schools-additional.geojson";
 let backgroundPolygons=[], backgroundVisible=true, schoolGeo=null, selectedSource="development", drawingType="district";
 
 const $=id=>document.getElementById(id);
@@ -56,7 +57,7 @@ function populateFeatures(name){
  s.disabled=false;clearOverlays();selectedIndex=-1;enableEdit(false);refreshBackground();status(`${name}: 편집할 경계·공동주택·학교용지를 선택하거나 새로 그리세요.`);
 }
 function activeCollection(){return selectedSource==="school"?schoolGeo:geo}
-function commitSelected(){if(selectedIndex<0||!coords.length)return;const f=activeCollection()?.features[selectedIndex];if(f)f.geometry.coordinates[0]=closed(coords)}
+function commitSelected(){if(selectedIndex<0||!coords.length)return;const f=activeCollection()?.features[selectedIndex];if(f){f.geometry.coordinates[0]=closed(coords);if(selectedSource==="school"){const p=f.properties;p.label_lng=(Math.min(...coords.map(c=>c[0]))+Math.max(...coords.map(c=>c[0])))/2;p.label_lat=(Math.min(...coords.map(c=>c[1]))+Math.max(...coords.map(c=>c[1])))/2;}}}
 function selectFeature(key){
  commitSelected();clearOverlays();mode="view";setActive();const [source,index]=String(key).split(":");selectedSource=source;selectedIndex=Number(index);const f=activeCollection().features[selectedIndex];
  coords=normalizeRing(f.geometry.coordinates[0]);undoStack=[];$("undoBtn").disabled=true;refreshBackground();drawPolygon(true);enableEdit(true);
@@ -127,8 +128,8 @@ function showInfoDialog(type,existingProps,callback){
   add("middleSchoolZone","중학군(구)",p.middleSchoolZone||"","text",true);
  }else if(type==="school"){
   add("label","학교용지 표시명",p.label||"초1","text",true);
-  add("school_name","학교명 (확정 시)",p.school_name||"","text",true);
-  fields.appendChild(infoSelect("level","학교급",[["초등학교","초등학교"],["중학교","중학교"],["고등학교","고등학교"],["유치원","유치원"]],p.level||"초등학교"));
+  add("school_name","학교명 (확정 시)",p.school_name||p.kindergarten_name||"","text",true);
+  fields.appendChild(infoSelect("level","학교급",[["초등학교","초등학교"],["중학교","중학교"],["고등학교","고등학교"],["유치원","유치원"]],p.level||(schoolFilename.includes("kindergarten")?"유치원":"초등학교")));
  }
  $("infoTitle").textContent=type==="district"?"사업지구 경계 정보":type==="block"?"공동주택 블록 정보":"학교용지 정보";
  $("infoHelp").textContent="정보를 저장하면 편집기 데이터에 반영됩니다. 최종 반영하려면 GeoJSON 파일도 저장하세요.";
@@ -146,11 +147,13 @@ function showInfoDialog(type,existingProps,callback){
 function finishNew(){
  if(drawingCoords.length<3){status("최소 3개의 꼭짓점을 찍어주세요.");return}
  showInfoDialog(drawingType,{},data=>{
+  if(drawingType==="school"&&((data.level==="유치원")!==schoolFilename.includes("kindergarten"))){status("유치원은 planned-kindergartens-additional.geojson, 초중고는 planned-schools-additional.geojson을 불러온 뒤 추가하세요.");return;}
   const name=data.district.trim(),city=data.city;
   let props;
   if(drawingType==="district")props={featureType:"district",zoneName:name,city,source:"manual-editor",geometry_accuracy:"수동 작성"};
   else if(drawingType==="block")props={featureType:"block",zoneName:name,district:name,city,blockName:data.blockName,blockType:"공동주택용지",moveIn:data.moveIn,households:data.households,elementaryStudents:data.elementaryStudents,middleStudents:data.middleStudents,elementarySchool:data.elementarySchool,middleSchool:data.middleSchool,middleSchoolZone:data.middleSchoolZone,source:"manual-editor",geometry_accuracy:"수동 작성"};
   else props={label:data.label,school_name:data.school_name,level:data.level,status:"미설립",district:name,city,geometry_basis:"폴리곤 편집기 수동 작성",source:"manual-editor"};
+  if(drawingType==="school"){props.label_lng=(Math.min(...drawingCoords.map(c=>c[0]))+Math.max(...drawingCoords.map(c=>c[0])))/2;props.label_lat=(Math.min(...drawingCoords.map(c=>c[1]))+Math.max(...drawingCoords.map(c=>c[1])))/2;if(data.level==="유치원")props.kindergarten_name=data.school_name;}
   const target=drawingType==="school"?schoolGeo:geo;
   target.features.push({type:"Feature",properties:props,geometry:{type:"Polygon",coordinates:[closed(drawingCoords)]}});
   mode="view";$("finishBtn").hidden=true;$("cancelNewBtn").hidden=true;
@@ -165,7 +168,7 @@ function editInfo(){
   const p=f.properties;
   if(type==="district"){p.zoneName=data.district;p.district=data.district;p.city=data.city;}
   else if(type==="block")Object.assign(p,{zoneName:data.district,district:data.district,city:data.city,blockName:data.blockName,moveIn:data.moveIn,households:data.households,elementaryStudents:data.elementaryStudents,middleStudents:data.middleStudents,elementarySchool:data.elementarySchool,middleSchool:data.middleSchool,middleSchoolZone:data.middleSchoolZone});
-  else Object.assign(p,{district:data.district,city:data.city,label:data.label,school_name:data.school_name,level:data.level});
+  else {if((data.level==="유치원")!==schoolFilename.includes("kindergarten")){status("학교급에 맞는 파일에서 수정하세요.");return;}Object.assign(p,{district:data.district,city:data.city,label:data.label,school_name:data.school_name,level:data.level});if(data.level==="유치원")p.kindergarten_name=data.school_name;}
   const source=selectedSource,index=selectedIndex;populateProjects();$("projectSelect").value=data.district;populateFeatures(data.district);
   $("featureSelect").value=`${source}:${index}`;selectFeature($("featureSelect").value);
   status("폴리곤 정보를 수정했습니다. GeoJSON을 저장하세요.");
@@ -183,8 +186,8 @@ $("bgBtn").onclick=()=>{backgroundVisible=!backgroundVisible;refreshBackground()
 $("undoBtn").onclick=()=>{if(!undoStack.length)return;coords=undoStack.pop();drawPolygon();$("undoBtn").disabled=!undoStack.length;status("한 단계 되돌렸습니다.");};
 function downloadGeo(obj,filename){const blob=new Blob([JSON.stringify(obj,null,2)],{type:"application/geo+json"});const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
 $("saveBtn").onclick=()=>{commitSelected();downloadGeo(geo,"development.geojson");status("development.geojson을 저장했습니다. 학교용지를 수정했다면 학교용지 파일도 별도로 저장하세요.")};
-$("schoolFile").addEventListener("change",async e=>{const file=e.target.files[0];if(!file)return;try{const data=JSON.parse(await file.text());if(!Array.isArray(data.features))throw Error("FeatureCollection이 아닙니다.");commitSelected();schoolGeo=data;$("schoolSaveBtn").disabled=false;populateProjects();status(`학교용지 ${data.features.length}개를 불러왔습니다. 개발사업을 다시 선택하세요.`)}catch(err){status("학교용지 파일 읽기 실패: "+err.message)}});
-$("newSchoolFileBtn").onclick=()=>{if(schoolGeo&&!confirm("현재 불러온 학교용지 데이터를 새 빈 파일로 교체할까요?"))return;commitSelected();schoolGeo={type:"FeatureCollection",features:[]};$("schoolSaveBtn").disabled=false;populateProjects();status("빈 학교용지 파일을 준비했습니다. 개발사업을 선택하고 새 학교용지를 그리세요.")};
-$("schoolSaveBtn").onclick=()=>{if(!schoolGeo)return;commitSelected();downloadGeo(schoolGeo,"planned-schools-additional.geojson");status("학교용지 파일을 저장했습니다. GitHub에 별도로 덮어쓰세요.")};
+$("schoolFile").addEventListener("change",async e=>{const file=e.target.files[0];if(!file)return;try{const data=JSON.parse(await file.text());if(!Array.isArray(data.features))throw Error("FeatureCollection이 아닙니다.");commitSelected();schoolGeo=data;schoolFilename=file.name;$("schoolSaveBtn").disabled=false;populateProjects();status(`학교용지 ${data.features.length}개를 불러왔습니다. 개발사업을 다시 선택하세요.`)}catch(err){status("학교용지 파일 읽기 실패: "+err.message)}});
+$("newSchoolFileBtn").onclick=()=>{if(schoolGeo&&!confirm("현재 불러온 학교용지 데이터를 새 빈 파일로 교체할까요?"))return;commitSelected();schoolFilename="planned-schools-additional.geojson";schoolGeo={type:"FeatureCollection",features:[]};$("schoolSaveBtn").disabled=false;populateProjects();status("빈 학교용지 파일을 준비했습니다. 개발사업을 선택하고 새 학교용지를 그리세요.")};
+$("schoolSaveBtn").onclick=()=>{if(!schoolGeo)return;commitSelected();downloadGeo(schoolGeo,schoolFilename);status("학교용지 파일을 저장했습니다. GitHub에 별도로 덮어쓰세요.")};
 
 (async()=>{try{await loadKakao();initMap();kakao.maps.event.addListener(map,"click",e=>{const p=[e.latLng.getLng(),e.latLng.getLat()];if(mode==="new"){drawingCoords.push(p);drawDraft();status(`새 경계: 꼭짓점 ${drawingCoords.length}개. 계속 클릭하거나 '그리기 완료'를 누르세요.`);return}if(mode!=="add"||selectedIndex<0)return;const i=nearestSegment(p);pushUndo();coords.splice(i+1,0,p);drawPolygon();status(`꼭짓점을 ${i+2}번째 위치에 추가했습니다.`);});}catch(e){status("지도 초기화 실패: "+e.message)}})();
